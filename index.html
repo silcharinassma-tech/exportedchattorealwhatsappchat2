@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat export viewer</title>
+<meta name="claude:search" content="A chat export viewer: open a chat history exported as a .txt or .zip file and read it in a familiar messenger layout with green outgoing bubbles, date chips, ticks and a doodle background. Pick which participant is you, search the conversation, and switch between several loaded chats. Works like a WhatsApp Web style chat reader.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eae6df,#0c1317);--side:light-dark(#fff,#111b21);--bar:light-dark(#f0f2f5,#202c33);--chat:light-dark(#efeae2,#0b141a);--in:light-dark(#fff,#202c33);--out:light-dark(#d9fdd3,#005c4b);--ink:light-dark(#111b21,#e9edef);--mut:light-dark(#667781,#8696a0);--line:light-dark(#e9edef,#222d34);--acc:#00a884;--chip:light-dark(#fff,#182229);--hov:light-dark(#f5f6f6,#202c33);--sel:light-dark(#f0f2f5,#2a3942);--doodle:light-dark(#d6cfc4,#1a242b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Inter,"Segoe UI",Helvetica,Arial,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);height:100dvh;max-width:1600px;margin:0 auto;background:var(--side)}
+.side{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--side);height:100dvh}
+.top{height:60px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--bar)}
+.top h1{font-size:19px;font-weight:600;margin:0;flex:1}
+.ib{width:44px;height:44px;border:0;background:none;border-radius:50%;display:grid;place-items:center;color:var(--mut);flex:none}
+.ib:hover{background:var(--sel)}
+.ib svg{width:22px;height:22px;fill:currentColor}
+.drop{margin:12px;border:2px dashed var(--line);border-radius:12px;padding:18px 14px;text-align:center;color:var(--mut);font-size:14px}
+.drop.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent)}
+.drop b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+.btns{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap}
+.pill{min-height:40px;padding:0 16px;border-radius:20px;border:0;background:var(--acc);color:#fff;font-weight:600}
+.pill.alt{background:var(--sel);color:var(--ink)}
+.list{flex:1;overflow-y:auto}
+.item{display:flex;gap:12px;align-items:center;width:100%;padding:10px 16px;border:0;background:none;text-align:left;border-bottom:1px solid var(--line)}
+.item:hover{background:var(--hov)}.item.cur{background:var(--sel)}
+.item .tx{flex:1}
+.item .nm{display:flex;justify-content:space-between;gap:8px;font-size:16px}
+.item .nm span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .nm small,.item .pv{color:var(--mut);font-size:13px}
+.item .pv{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:11px;background:var(--sel);color:var(--mut);border-radius:6px;padding:1px 6px;margin-left:6px}
+.av{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-weight:600;font-size:16px}
+.av.sm{width:40px;height:40px;font-size:15px}
+.note{font-size:12px;color:var(--mut);padding:10px 16px;border-top:1px solid var(--line)}
+</style>
+<div class="app" id="app">
+<aside class="side">
+  <div class="top"><h1>Chats</h1>
+    <button class="ib" id="openBtn" title="Open chat export" aria-label="Open chat export"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></button>
+  </div>
+  <div class="drop" id="drop"><b>Open a chat export</b>Drop a .txt or .zip export here, or
+    <div class="btns"><button class="pill" id="pickBtn">Choose file</button><button class="pill alt" id="pasteBtn">Paste text</button></div>
+  </div>
+  <input type="file" id="file" accept=".txt,.zip,text/plain,application/zip" multiple hidden>
+  <div class="list" id="list"></div>
+  <div class="note">Files are read in your browser only; nothing is uploaded.</div>
+</aside>
+
+<style>
+.main{display:flex;flex-direction:column;height:100dvh;background:var(--chat);position:relative}
+.head{height:60px;flex:none;display:flex;align-items:center;gap:12px;padding:0 10px 0 16px;background:var(--bar);border-left:1px solid var(--line);z-index:2}
+.head .tx{flex:1}
+.head .nm{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head .sub{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.back{display:none}
+.mebar{display:flex;align-items:center;gap:8px;padding:6px 16px;background:var(--bar);border-top:1px solid var(--line);font-size:13px;color:var(--mut);flex-wrap:wrap;z-index:2}
+.mebar select{min-height:34px;border-radius:8px;border:1px solid var(--line);background:var(--side);padding:0 8px;font-size:14px}
+.sbar{display:none;align-items:center;gap:6px;padding:6px 10px;background:var(--bar);z-index:2}
+.sbar.on{display:flex}
+.sbar input{flex:1;min-height:38px;border:0;border-radius:8px;background:var(--side);padding:0 12px;font-size:16px}
+.sbar span{font-size:13px;color:var(--mut);white-space:nowrap}
+.scroll{flex:1;overflow-y:auto;overflow-x:hidden;padding:12px 6% 20px;position:relative}
+.wall{position:absolute;inset:0;pointer-events:none;opacity:.55}
+.empty{margin:auto;max-width:440px;text-align:center;color:var(--mut);padding:40px 20px}
+</style>
+<main class="main" id="main">
+  <div class="wall" id="wall"></div>
+  <header class="head" id="head">
+    <button class="ib back" id="backBtn" aria-label="Back to chats"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button>
+    <div class="av sm" id="hAv">?</div>
+    <div class="tx"><div class="nm" id="hName">No chat open</div><div class="sub" id="hSub">Open an export to begin</div></div>
+    <button class="ib" id="searchBtn" title="Search" aria-label="Search messages"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 9.5 16a6.5 6.5 0 0 0 4.2-1.6l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></svg></button>
+  </header>
+  <div class="sbar" id="sbar">
+    <input id="q" type="search" placeholder="Search messages" aria-label="Search messages">
+    <span id="qc"></span>
+    <button class="ib" id="qPrev" aria-label="Previous match"><svg viewBox="0 0 24 24"><path d="m7.4 15.4 4.6-4.6 4.6 4.6L18 14l-6-6-6 6z"/></svg></button>
+    <button class="ib" id="qNext" aria-label="Next match"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
+    <button class="ib" id="qClose" aria-label="Close search"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+  </div>
+  <div class="mebar" id="mebar" hidden>
+    <label for="me">I am</label><select id="me"></select>
+    <label for="order">Dates</label><select id="order"><option value="dmy">Day / month</option><option value="mdy">Month / day</option></select>
+  </div>
+  <div class="scroll" id="sc"><div class="empty" id="empty">Drop a chat export (.txt, or .zip with media) anywhere on this page.</div><div id="msgs"></div></div>
+</main>
+</div>
+
+<style>
+.day{display:flex;justify-content:center;margin:12px 0 8px;position:sticky;top:4px;z-index:1}
+.day span{background:var(--chip);color:var(--mut);font-size:12.5px;padding:5px 12px;border-radius:8px;box-shadow:0 1px .5px rgba(11,20,26,.13);text-transform:uppercase;letter-spacing:.02em}
+.sys{display:flex;justify-content:center;margin:6px 0}
+.sys span{background:var(--chip);color:var(--mut);font-size:12.5px;padding:5px 12px;border-radius:8px;max-width:85%;text-align:center;box-shadow:0 1px .5px rgba(11,20,26,.13)}
+.sys.e2e span{background:light-dark(#ffeecd,#182229);color:light-dark(#54656f,#ffd279)}
+.m{display:flex;margin:2px 0;position:relative}
+.m.first{margin-top:10px}
+.m.me{justify-content:flex-end}
+.bb{position:relative;max-width:min(65%,560px);padding:6px 8px 8px 9px;border-radius:8px;background:var(--in);box-shadow:0 1px .5px rgba(11,20,26,.13);overflow-wrap:anywhere;white-space:pre-wrap}
+.me .bb{background:var(--out)}
+.first .bb{border-top-left-radius:0}.me.first .bb{border-top-left-radius:8px;border-top-right-radius:0}
+.first .bb::before{content:"";position:absolute;top:0;left:-8px;width:0;height:0;border-style:solid;border-width:0 8px 13px 0;border-color:transparent var(--in) transparent transparent}
+.me.first .bb::before{left:auto;right:-8px;border-width:0 0 13px 8px;border-color:transparent transparent transparent var(--out)}
+.who{display:block;font-size:13px;font-weight:600;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{float:right;margin:6px 0 -4px 12px;font-size:11px;color:var(--mut);display:inline-flex;align-items:center;gap:3px;white-space:nowrap;position:relative;top:4px}
+.meta svg{width:16px;height:11px;fill:#53bdeb}
+.big{font-size:40px;line-height:1.15}
+.del{font-style:italic;color:var(--mut)}
+.media{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;background:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.06));color:var(--mut);font-size:14px;margin-bottom:2px}
+.media svg{width:22px;height:22px;fill:currentColor;flex:none}
+.bb img,.bb video{display:block;max-width:100%;max-height:340px;border-radius:6px;margin:-2px -4px 4px}
+.bb audio{display:block;width:260px;max-width:100%;margin-bottom:2px}
+.bb a{color:light-dark(#027eb5,#53bdeb)}
+.bb code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px}
+mark{background:#ffd279;color:#111b21;border-radius:3px}
+.m.hit .bb{outline:2px solid var(--acc)}
+.more{display:flex;justify-content:center;margin:8px 0 12px}
+.more button{min-height:36px;border-radius:18px;border:0;background:var(--chip);color:var(--acc);font-weight:600;padding:0 16px;box-shadow:0 1px .5px rgba(11,20,26,.13)}
+.dlg{position:fixed;inset:0;background:rgba(11,20,26,.55);display:none;place-items:center;z-index:9;padding:16px}
+.dlg.on{display:grid}
+.dlg .box{background:var(--side);border-radius:12px;width:min(620px,100%);padding:20px;display:grid;gap:12px}
+.dlg h2{margin:0;font-size:18px}
+.dlg textarea{min-height:260px;border-radius:8px;border:1px solid var(--line);background:var(--bar);padding:10px;font-size:14px;resize:vertical}
+.dlg input{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bar);padding:0 10px;font-size:16px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end}
+.err{color:#e0566a;font-size:14px}
+@media(max-width:760px){
+ .app{grid-template-columns:minmax(0,1fr)}
+ .main{display:none}
+ .app.chat .side{display:none}.app.chat .main{display:flex}
+ .back{display:grid}.scroll{padding:10px 3% 16px}.bb{max-width:85%}
+}
+</style>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <div class="box">
+    <h2 id="dlgT">Paste a chat export</h2>
+    <input id="pName" placeholder="Chat name (optional)" aria-label="Chat name">
+    <textarea id="pText" placeholder="12/03/2024, 21:15 - Riya: Hi!&#10;12/03/2024, 21:16 - Sam: Hello 👋"></textarea>
+    <div class="err" id="pErr"></div>
+    <div class="row"><button class="pill alt" id="pCancel">Cancel</button><button class="pill" id="pOk">Show chat</button></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS=['#06cf9c','#d3396d','#53bdeb','#ff8a8c','#a5b337','#e26ab6','#f0b330','#8b7add','#5fc4c4','#fc9775','#7ba1e8','#c4532d'];
+const hue=s=>{let h=0;for(const c of s)h=(h*31+c.codePointAt(0))>>>0;return COLORS[h%COLORS.length]};
+const initials=s=>(s.replace(/[^\p{L}\p{N} ]/gu,'').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('')||'#').toUpperCase();
+const SAMPLE=`12/03/2024, 09:02 - Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them.
+12/03/2024, 09:02 - Riya: Good morning! Are we still on for the study session today? 📚
+12/03/2024, 09:05 - Sam: Yes! Library at 3?
+12/03/2024, 09:05 - Sam: I'll bring my crypto notes
+12/03/2024, 09:06 - Riya: Perfect. Can you also bring the *RSA* example we did in class?
+12/03/2024, 09:07 - Riya: p = 7, q = 11, e = 17
+12/03/2024, 09:09 - Sam: Got it. n = 77, φ(n) = 60, so d = 53
+12/03/2024, 09:09 - Sam: 😎
+12/03/2024, 09:10 - Riya: <Media omitted>
+12/03/2024, 09:10 - Riya: That's my page from the textbook
+12/03/2024, 09:12 - Sam: This message was deleted
+12/03/2024, 09:12 - Sam: Oops, wrong chat 😅
+13/03/2024, 18:40 - Riya: Thanks for yesterday, it really helped
+13/03/2024, 18:41 - Riya: Here's the link to the MD5 notes: https://example.com/md5-notes
+13/03/2024, 18:45 - Sam: Nice! I'll go through them tonight.
+Also, the exam is on _Friday_, not Thursday ~Thursday~
+13/03/2024, 18:46 - Riya: 👍👍
+13/03/2024, 18:50 - Sam: See you tomorrow!`;
+
+let chats=[],cur=-1,start=0,query='',hits=[],hitI=-1;
+const BATCH=1500;
+
+/* ---------- parsing ---------- */
+const clean=l=>l.replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g,'').replace(/[\u202f\u00a0]/g,' ');
+const AP='([AaPp]\\.?\\s?[Mm]\\.?)';
+const RE_IOS=new RegExp('^\\[(\\d{1,4})[/.\\-](\\d{1,2})[/.\\-](\\d{1,4}),?\\s+(\\d{1,2})[:.](\\d{2})(?:[:.](\\d{2}))?\\s*'+AP+'?\\]\\s?(.*)$');
+const RE_AND=new RegExp('^(\\d{1,4})[/.\\-](\\d{1,2})[/.\\-](\\d{1,4}),?\\s+(\\d{1,2})[:.](\\d{2})(?:[:.](\\d{2}))?\\s*'+AP+'?\\s[-–]\\s(.*)$');
+
+function parse(text){
+  const lines=text.replace(/\r\n?/g,'\n').split('\n');
+  const raw=[];
+  for(let l of lines){
+    l=clean(l);
+    const m=l.match(RE_IOS)||l.match(RE_AND);
+    if(m){raw.push({a:+m[1],b:+m[2],c:+m[3],al:m[1].length,cl:m[3].length,h:+m[4],mi:+m[5],s:+(m[6]||0),ap:m[7]||'',rest:m[8]});}
+    else if(raw.length){raw[raw.length-1].rest+='\n'+l;}
+  }
+  if(!raw.length)return null;
+  let order='dmy';
+  if(raw.some(r=>r.al===4))order='ymd';
+  else if(raw.some(r=>r.a>12))order='dmy';
+  else if(raw.some(r=>r.b>12))order='mdy';
+  else if(raw.some(r=>r.ap))order='mdy';
+  const msgs=[];const count={};
+  for(const r of raw){
+    let rest=r.rest,sender=null,text=rest;
+    const sm=rest.match(/^([^:\n]{1,80}?):\s?([\s\S]*)$/);
+    if(sm&&!/^(Messages and calls|Messages to this|You (created|added|changed|left|removed|joined)|.* (created group|added|left|joined using|changed (the|this|their)|removed|was added))/.test(rest)){sender=sm[1].trim();text=sm[2];}
+    if(sender)count[sender]=(count[sender]||0)+1;
+    msgs.push({r,sender,text:text.replace(/\s+$/,'')});
+  }
+  // senders that appear once and look like system lines are fine; keep all
+  return {raw,msgs,order,people:Object.keys(count).sort((x,y)=>count[y]-count[x]),count};
+}
+function mkDate(r,order){
+  let d,mo,y;
+  if(order==='ymd'){y=r.a;mo=r.b;d=r.c}else if(order==='mdy'){mo=r.a;d=r.b;y=r.c}else{d=r.a;mo=r.b;y=r.c}
+  if(y<100)y+=2000;
+  let h=r.h;const ap=r.ap.toLowerCase().replace(/[.\s]/g,'');
+  if(ap==='pm'&&h<12)h+=12;if(ap==='am'&&h===12)h=0;
+  return new Date(y,mo-1,d,h,r.mi,r.s);
+}
+
+/* ---------- media / message kinds ---------- */
+const IMG=/\.(jpe?g|png|gif|webp)$/i,VID=/\.(mp4|3gp|mov|webm)$/i,AUD=/\.(opus|ogg|mp3|m4a|aac|wav)$/i;
+function kind(t,files){
+  let m;
+  if((m=t.match(/^<attached:\s*([^>]+)>\s*([\s\S]*)$/i))||(m=t.match(/^(\S[^\n]*?\.\w{2,5}) \(file attached\)\s*([\s\S]*)$/i)))
+    return {type:'file',name:m[1].trim(),cap:m[2]||'',url:files?.[m[1].trim()]};
+  if(/^<?(media omitted|<media omitted>)>?$/i.test(t))return {type:'omit',label:'Media omitted'};
+  if((m=t.match(/^(image|video|audio|sticker|gif|document|contact card|voice message) omitted$/i)))return {type:'omit',label:m[1][0].toUpperCase()+m[1].slice(1)+' omitted'};
+  if(/^(This message was deleted|You deleted this message)\.?$/i.test(t))return {type:'del'};
+  return null;
+}
+const ICON={
+  img:'<svg viewBox="0 0 24 24"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5z"/></svg>',
+  doc:'<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V8zm-1 7V3.5L18.5 9z"/></svg>',
+  ban:'<svg viewBox="0 0 24 24" style="width:16px;height:16px;vertical-align:-3px"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM4 12a8 8 0 0 1 12.9-6.3L5.7 16.9A8 8 0 0 1 4 12zm8 8a8 8 0 0 1-4.9-1.7L18.3 7.1A8 8 0 0 1 12 20z" fill="currentColor"/></svg>',
+  tick:'<svg viewBox="0 0 16 11"><path d="M11.1.7 5.4 6.9 3.1 4.6l-.9.9 3.2 3.2L12 1.6zM15 .7l-5.7 6.2-.6-.6-.9.9 1.5 1.5L15.9 1.6z"/></svg>'
+};
+
+/* ---------- formatting ---------- */
+function fmt(t){
+  let s=t;
+  if(query){const q=query.toLowerCase();let out='',i=0,lo=s.toLowerCase(),j;while((j=lo.indexOf(q,i))>-1){out+=s.slice(i,j)+'\u0001'+s.slice(j,j+q.length)+'\u0002';i=j+q.length}s=out+s.slice(i)}
+  s=esc(s);
+  s=s.replace(/```([\s\S]+?)```/g,'<code>$1</code>')
+     .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?)])/g,'$1<b>$2</b>')
+     .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?)])/g,'$1<i>$2</i>')
+     .replace(/(^|[\s(])~([^~\n]+)~(?=$|[\s.,!?)])/g,'$1<s>$2</s>')
+     .replace(/\bhttps?:\/\/[^\s<\u0001\u0002]+[^\s<.,!?)\u0001\u0002]/g,u=>`<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+  return s.replace(/\u0001/g,'<mark>').replace(/\u0002/g,'</mark>');
+}
+const EMO=/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u;
+const isBig=t=>t.length<=24&&EMO.test(t)&&!/^[\d#*\s]+$/.test(t)&&[...t.replace(/\s/g,'').matchAll(/\p{Extended_Pictographic}/gu)].length<=3;
+
+/* ---------- chats ---------- */
+function addChat(text,name,files,sample){
+  const p=parse(text);
+  if(!p)return false;
+  const nameGuess=name.replace(/\.(txt|zip)$/i,'').replace(/^WhatsApp Chat (with|-)\s*/i,'').replace(/^_chat$/i,'').trim();
+  const group=p.people.length>2;
+  let me=p.people.find(x=>x!==nameGuess&&p.people.includes(nameGuess))||(p.people.length===2?p.people[1]:p.people[0])||'';
+  if(sample)me='Sam';
+  const title=nameGuess||(group?p.people.slice(0,3).join(', '):p.people.find(x=>x!==me))||'Chat';
+  chats.push({title,p,files,me,group,sample,order:p.order,text:sample?null:text});
+  build(chats.length-1);
+  return true;
+}
+function build(i){
+  const c=chats[i];
+  c.msgs=c.p.msgs.map(m=>({...m,d:mkDate(m.r,c.order),k:m.sender?kind(m.text,c.files):null,edited:false}));
+  for(const m of c.msgs){if(/<This message was edited>$/.test(m.text)){m.edited=true;m.text=m.text.replace(/\s*<This message was edited>$/,'')}}
+}
+
+/* ---------- sidebar ---------- */
+const dayKey=d=>d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate();
+function dayLabel(d){
+  const t=new Date();t.setHours(0,0,0,0);const x=new Date(d);x.setHours(0,0,0,0);
+  const diff=Math.round((t-x)/864e5);
+  if(diff===0)return 'Today';if(diff===1)return 'Yesterday';
+  if(diff>1&&diff<7)return x.toLocaleDateString(undefined,{weekday:'long'});
+  return x.toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'});
+}
+const tm=d=>isNaN(d)?'':d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+function renderList(){
+  $('list').innerHTML=chats.map((c,i)=>{
+    const last=[...c.msgs].reverse().find(m=>m.sender)||c.msgs[c.msgs.length-1];
+    const pv=last?(last.sender&&c.group?last.sender+': ':last.sender===c.me?'You: ':'')+(last.k?(last.k.type==='del'?'Deleted message':last.k.type==='file'?last.k.name:last.k.label):last.text.split('\n')[0]):'';
+    return `<button class="item${i===cur?' cur':''}" data-i="${i}"><div class="av" style="background:${hue(c.title)}">${esc(initials(c.title))}</div><div class="tx"><div class="nm"><span>${esc(c.title)}${c.sample?'<span class="tag">Sample chat</span>':''}</span><small>${last?esc(last.d.toLocaleDateString()):''}</small></div><span class="pv">${esc(pv)}</span></div></button>`}).join('');
+}
+
+/* ---------- chat ---------- */
+function open(i){
+  cur=i;start=Math.max(0,chats[i].msgs.length-BATCH);query='';$('q').value='';hits=[];hitI=-1;$('qc').textContent='';
+  $('sbar').classList.remove('on');
+  const c=chats[i];
+  $('hAv').textContent=initials(c.title);$('hAv').style.background=hue(c.title);
+  $('hName').textContent=c.title;
+  const n=c.msgs.filter(m=>m.sender).length;
+  const ds=c.msgs.map(m=>m.d).filter(d=>!isNaN(d));
+  $('hSub').textContent=(c.group?c.p.people.join(', '):'')+(c.group?' · ':'')+n.toLocaleString()+' messages'+(ds.length?' · '+ds[0].toLocaleDateString()+' – '+ds[ds.length-1].toLocaleDateString():'');
+  $('mebar').hidden=false;
+  $('me').innerHTML=c.p.people.map(p=>`<option${p===c.me?' selected':''}>${esc(p)}</option>`).join('')+'<option value="">Nobody (just reading)</option>';
+  if(!c.p.people.includes(c.me))$('me').value='';
+  $('order').innerHTML=(c.p.order==='ymd'?'<option value="ymd">Year / month / day</option>':'')+'<option value="dmy">Day / month</option><option value="mdy">Month / day</option>';
+  $('order').value=c.order;
+  $('app').classList.add('chat');
+  renderList();renderMsgs(true);
+}
+function renderMsgs(toBottom,focusIdx){
+  const c=chats[cur];$('empty').hidden=true;
+  const ms=c.msgs;let h='';
+  if(start>0)h+=`<div class="more"><button id="moreBtn">Show ${Math.min(BATCH,start).toLocaleString()} earlier messages</button></div>`;
+  let prevDay='',prev=null;
+  for(let i=start;i<ms.length;i++){
+    const m=ms[i];const k=isNaN(m.d)?'':dayKey(m.d);
+    if(k!==prevDay){h+=`<div class="day"><span>${esc(dayLabel(m.d))}</span></div>`;prevDay=k;prev=null}
+    if(!m.sender){h+=`<div class="sys${/end-to-end/.test(m.text)?' e2e':''}" data-i="${i}"><span>${fmt(m.text)}</span></div>`;prev=null;continue}
+    const me=m.sender===c.me,first=!prev||prev.sender!==m.sender;
+    let body='';
+    if(first&&!me&&c.group)body+=`<span class="who" style="color:${hue(m.sender)}">${esc(m.sender)}</span>`;
+    const kd=m.k;
+    if(kd?.type==='del')body+=`<span class="del">${ICON.ban} ${me?'You deleted this message':'This message was deleted'}</span>`;
+    else if(kd?.type==='omit')body+=`<div class="media">${ICON.img}<span>${esc(kd.label)}</span></div>`;
+    else if(kd?.type==='file'){
+      if(kd.url&&IMG.test(kd.name))body+=`<img src="${kd.url}" alt="${esc(kd.name)}" loading="lazy">`;
+      else if(kd.url&&VID.test(kd.name))body+=`<video src="${kd.url}" controls preload="metadata"></video>`;
+      else if(kd.url&&AUD.test(kd.name))body+=`<audio src="${kd.url}" controls preload="none"></audio>`;
+      else body+=`<div class="media">${IMG.test(kd.name)?ICON.img:ICON.doc}<span>${esc(kd.name)}</span></div>`;
+      if(kd.cap)body+=`<span>${fmt(kd.cap)}</span>`;
+    } else body+=`<span class="${isBig(m.text)?'big':''}">${fmt(m.text)}</span>`;
+    body+=`<span class="meta">${m.edited?'Edited ':''}${esc(tm(m.d))}${me?ICON.tick:''}</span>`;
+    h+=`<div class="m${me?' me':''}${first?' first':''}${i===focusIdx?' hit':''}" data-i="${i}"><div class="bb">${body}</div></div>`;
+    prev=m;
+  }
+  $('msgs').innerHTML=h;
+  const sc=$('sc');
+  if(focusIdx!=null){const el=$('msgs').querySelector(`[data-i="${focusIdx}"]`);el&&el.scrollIntoView({block:'center'})}
+  else if(toBottom)sc.scrollTop=sc.scrollHeight;
+}
+
+/* ---------- search ---------- */
+let qt;
+function runSearch(){
+  const c=chats[cur];if(!c)return;
+  query=$('q').value.trim();
+  hits=query?c.msgs.map((m,i)=>m.text.toLowerCase().includes(query.toLowerCase())?i:-1).filter(i=>i>-1):[];
+  hitI=hits.length?hits.length-1:-1;
+  showHit();
+}
+function showHit(){
+  $('qc').textContent=query?(hits.length?`${hitI+1} of ${hits.length}`:'No results'):'';
+  if(hitI<0){renderMsgs(false);return}
+  const idx=hits[hitI];
+  if(idx<start)start=Math.max(0,idx-50);
+  renderMsgs(false,idx);
+}
+
+/* ---------- loading files ---------- */
+async function loadFiles(list){
+  for(const f of list){
+    try{
+      if(/\.zip$/i.test(f.name)||f.type==='application/zip'){
+        const z=await JSZip.loadAsync(f);
+        const names=Object.keys(z.files).filter(n=>!z.files[n].dir);
+        const txt=names.find(n=>/_chat\.txt$/i.test(n))||names.find(n=>/\.txt$/i.test(n));
+        if(!txt){say('No chat .txt found inside '+f.name);continue}
+        const files={};
+        for(const n of names){if(n===txt)continue;const base=n.split('/').pop();const ext=base.split('.').pop().toLowerCase();
+          const type={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',webm:'video/webm','3gp':'video/3gpp',mov:'video/quicktime',opus:'audio/ogg',ogg:'audio/ogg',mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav'}[ext];
+          if(type){const b=await z.files[n].async('blob');files[base]=URL.createObjectURL(new Blob([b],{type}))}}
+        const text=await z.files[txt].async('string');
+        const nm=/_chat\.txt$/i.test(txt)?f.name:txt.split('/').pop();
+        if(!addChat(text,nm,files))say("Couldn't read the chat in "+f.name);else open(chats.length-1);
+      }else{
+        const text=await f.text();
+        if(!addChat(text,f.name,null))say("Couldn't find any messages in "+f.name+'. Is it a chat export?');else open(chats.length-1);
+      }
+    }catch(e){say('Could not open '+f.name+': '+e.message)}
+  }
+  snap();
+}
+function say(t){$('hSub').textContent=t}
+
+/* ---------- events ---------- */
+$('pickBtn').onclick=$('openBtn').onclick=()=>$('file').click();
+$('file').onchange=e=>{loadFiles([...e.target.files]);e.target.value=''};
+$('list').onclick=e=>{const b=e.target.closest('.item');if(b)open(+b.dataset.i)};
+$('backBtn').onclick=()=>$('app').classList.remove('chat');
+$('msgs').onclick=e=>{if(e.target.id==='moreBtn'){const sc=$('sc'),h=sc.scrollHeight;start=Math.max(0,start-BATCH);renderMsgs(false);sc.scrollTop=sc.scrollHeight-h}};
+$('me').onchange=e=>{chats[cur].me=e.target.value;renderMsgs(false);renderList();snap()};
+$('order').onchange=e=>{chats[cur].order=e.target.value;build(cur);open(cur);snap()};
+$('searchBtn').onclick=()=>{if(cur<0)return;$('sbar').classList.add('on');$('q').focus()};
+$('q').oninput=()=>{clearTimeout(qt);qt=setTimeout(runSearch,200)};
+$('q').onkeydown=e=>{if(e.key==='Enter'&&hits.length){hitI=(hitI+(e.shiftKey?1:-1)+hits.length)%hits.length;showHit()}if(e.key==='Escape')$('qClose').click()};
+$('qPrev').onclick=()=>{if(hits.length){hitI=(hitI-1+hits.length)%hits.length;showHit()}};
+$('qNext').onclick=()=>{if(hits.length){hitI=(hitI+1)%hits.length;showHit()}};
+$('qClose').onclick=()=>{$('sbar').classList.remove('on');$('q').value='';query='';hits=[];$('qc').textContent='';if(cur>-1)renderMsgs(true)};
+$('pasteBtn').onclick=()=>{$('pErr').textContent='';$('dlg').classList.add('on');$('pText').focus()};
+$('pCancel').onclick=()=>$('dlg').classList.remove('on');
+$('dlg').onclick=e=>{if(e.target.id==='dlg')$('dlg').classList.remove('on')};
+$('pOk').onclick=()=>{const t=$('pText').value;if(!addChat(t,$('pName').value||'',null)){$('pErr').textContent="No messages found. Each message should start with a date and time, like the lines exported from the app.";return}
+  $('dlg').classList.remove('on');$('pText').value='';$('pName').value='';open(chats.length-1);snap()};
+let dz=0;
+addEventListener('dragenter',e=>{e.preventDefault();dz++;$('drop').classList.add('on')});
+addEventListener('dragleave',()=>{if(--dz<=0){dz=0;$('drop').classList.remove('on')}});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();dz=0;$('drop').classList.remove('on');if(e.dataTransfer.files.length)loadFiles([...e.dataTransfer.files])});
+addEventListener('claude:export',e=>{const c=chats[cur];if(!c)return;e.detail.setRows('#msgs',c.msgs.map(m=>({Date:m.d.toLocaleString(),From:m.sender||'',Message:m.k?.type==='file'?m.k.name:m.k?.label||m.text})))});
+
+/* ---------- doodle wallpaper ---------- */
+function wall(){
+  const pr=document.createElement('i');pr.style.color='var(--doodle)';document.body.append(pr);const col=getComputedStyle(pr).color||'#d6cfc4';pr.remove();
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" fill="none" stroke="${col}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="26" r="9"/><path d="M60 20l10 10M70 20L60 30"/><path d="M110 18c6-8 18 0 10 8l-10 9-10-9c-8-8 4-16 10-8z"/><rect x="146" y="14" width="18" height="14" rx="3"/><path d="M20 80q10-14 20 0t20 0"/><path d="M96 70l8 16h-16z"/><circle cx="150" cy="78" r="4"/><circle cx="162" cy="72" r="2"/><path d="M28 128h18v14H28zM32 128v-4h10v4"/><path d="M80 122a10 10 0 1 0 20 0 10 10 0 1 0-20 0M90 112v-6"/><path d="M134 130l6-12 6 12 12 2-9 8 2 12-11-6-11 6 2-12-9-8z"/><path d="M60 166c8-10 16 10 24 0"/><path d="M118 168h20M128 158v20"/></svg>`;
+  $('wall').style.background=`url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+}
+wall();
+new MutationObserver(wall).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',wall);
+
+/* ---------- keep loaded chats across a page reload ---------- */
+function snap(){window.claude?.hot?.snapshot?.(()=>{const keep=chats.filter(c=>c.text&&c.text.length<2e6).map(c=>({t:c.text,n:c.title,me:c.me,o:c.order}));return {chats:keep,cur}})}
+function boot(d){
+  addChat(SAMPLE,'Riya',null,true);
+  for(const c of d?.chats||[]){if(addChat(c.t,c.n,null)){const x=chats[chats.length-1];x.me=c.me;x.order=c.o;build(chats.length-1)}}
+  renderList();
+  const i=d?.cur>-1&&d.cur<chats.length?d.cur:(chats.length>1?chats.length-1:0);
+  open(i);
+  if(innerWidth<=760&&!(d?.chats||[]).length)$('app').classList.remove('chat');
+}
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
